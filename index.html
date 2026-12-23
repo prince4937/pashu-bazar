@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>पशु बाज़ार: गाय और भैंस खरीदें-बेचें</title>
+<style>
+:root{--bg:#f3f6f1;--card:#fff;--ink:#17261c;--main:#1f6b3b;--hi:#f2b705;--line:#cbd6c8;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101812;--card:#19241c;--ink:#e8efe6;--main:#2f8a50;--line:#34443a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+header{background:var(--main);color:#fff;padding:20px 16px;border-bottom:6px solid var(--hi)}
+h1{margin:0;font-size:2rem}
+main{max-width:900px;margin:auto;padding:16px}
+section{margin-bottom:28px}
+form{display:grid;gap:10px}
+input,select,textarea,button{font:inherit;color:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:100%}
+button{background:var(--main);color:#fff;border:0;font-weight:700;cursor:pointer}
+.list{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+article img{width:100%;aspect-ratio:4/3;object-fit:cover}
+article div{padding:12px}
+article p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+a{color:inherit}
+#msg{font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>पशु बाज़ार</h1>अपनी गाय या भैंस सीधे खरीदार को बेचें</header>
+<main>
+<p id="msg" role="status"></p>
+
+<section id="auth">
+<h2>ईमेल से लॉगिन करें</h2>
+<form id="login">
+<input name="email" type="email" placeholder="ईमेल" required>
+<input name="password" type="password" placeholder="पासवर्ड (कम से कम 6 अक्षर)" minlength="6" required>
+<button value="in">लॉगिन करें</button>
+<button value="up">नया खाता बनाएँ</button>
+</form>
+</section>
+
+<section id="sell" hidden>
+<h2>अपना पशु बेचें</h2>
+<form id="add">
+<select name="type" required><option value="">गाय या भैंस?</option><option>गाय</option><option>भैंस</option></select>
+<input name="breed" placeholder="नस्ल (जैसे साहीवाल, मुर्रा)" required>
+<input name="age" type="number" min="0" step="0.5" placeholder="उम्र (साल)" required>
+<input name="milk" type="number" min="0" step="0.5" placeholder="रोज़ का दूध (लीटर)">
+<input name="price" type="number" min="1" placeholder="कीमत (₹)" required>
+<input name="place" placeholder="गाँव, ज़िला, राज्य" required>
+<input name="phone" type="tel" placeholder="मोबाइल नंबर" required>
+<textarea name="details" rows="4" placeholder="बाकी जानकारी: ब्यांत, गाभिन है या नहीं, टीकाकरण, स्वभाव"></textarea>
+<label>पशु की फोटो (5 MB तक)<input name="photo" type="file" accept="image/*" required></label>
+<button>विज्ञापन डालें</button>
+</form>
+<p><button id="out">लॉगआउट</button></p>
+</section>
+
+<section>
+<h2>बिकने के लिए पशु</h2>
+<div class="list" id="list"></div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// यहाँ अपनी Supabase की दो values डालें
+const URL_ = "https://omknpckscqtizsasqrfs.supabase.co";
+const KEY = "sb_publishable_dJmZVKSIgveFQIklb_2upA_wjkZymyZ";
+
+const $ = id => document.getElementById(id);
+const say = t => { $("msg").textContent = t; scrollTo(0, 0); };
+let db, user;
+
+function el(tag, text, parent) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  parent.append(e);
+  return e;
+}
+
+async function load() {
+  const { data, error } = await db.from("animals").select("*").order("created_at", { ascending: false });
+  if (error) return say("सूची नहीं खुली: " + error.message);
+  $("list").replaceChildren();
+  if (!data.length) el("p", "अभी कोई पशु नहीं है। पहला विज्ञापन आप डालें।", $("list"));
+  for (const a of data) {
+    const card = el("article", "", $("list"));
+    const img = el("img", "", card);
+    img.src = a.photo_url; img.alt = a.type + " " + a.breed;
+    const d = el("div", "", card);
+    el("h3", `${a.type}, ${a.breed}: ₹${Number(a.price).toLocaleString("en-IN")}`, d);
+    el("p", `उम्र: ${a.age} साल | दूध: ${a.milk ?? "-"} लीटर`, d);
+    el("p", "पता: " + a.place, d);
+    el("p", a.details || "", d);
+    el("a", "कॉल करें: " + a.phone, el("p", "", d)).href = "tel:" + a.phone;
+    el("a", "ईमेल: " + a.email, el("p", "", d)).href = "mailto:" + a.email;
+    if (user?.id === a.user_id) el("button", "बिक गया, हटाएँ", d).onclick = async () => {
+      if (!confirm("यह विज्ञापन हटाएँ?")) return;
+      const { error } = await db.from("animals").delete().eq("id", a.id);
+      if (error) return say(error.message);
+      await db.storage.from("photos").remove([a.photo_path]);
+      load();
+    };
+  }
+}
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const creds = Object.fromEntries(new FormData(e.target));
+  const up = e.submitter?.value === "up";
+  const { error } = up
+    ? await db.auth.signUp({ ...creds, options: { emailRedirectTo: location.href } })
+    : await db.auth.signInWithPassword(creds);
+  say(error ? error.message : up ? "अपना ईमेल खोलकर पुष्टि वाला लिंक दबाएँ।" : "लॉगिन हो गया।");
+};
+
+$("add").onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target, btn = form.querySelector("button");
+  const row = Object.fromEntries(new FormData(form));
+  const file = row.photo; delete row.photo;
+  if (file.size > 5 * 1024 * 1024) return say("फोटो 5 MB से छोटी रखें।");
+  btn.disabled = true;
+  const path = `${user.id}/${crypto.randomUUID()}`;
+  const store = db.storage.from("photos");
+  let { error } = await store.upload(path, file);
+  if (!error) {
+    Object.assign(row, { milk: row.milk || null, user_id: user.id, email: user.email,
+      photo_path: path, photo_url: store.getPublicUrl(path).data.publicUrl });
+    ({ error } = await db.from("animals").insert(row));
+  }
+  btn.disabled = false;
+  if (error) return say("विज्ञापन नहीं डला: " + error.message);
+  form.reset(); say("विज्ञापन डल गया।"); load();
+};
+
+$("out").onclick = () => db.auth.signOut();
+
+if (URL_.startsWith("YOUR")) say("वेबसाइट चालू करने के लिए कोड में Supabase URL और key डालें।");
+else {
+  db = supabase.createClient(URL_, KEY);
+  db.auth.onAuthStateChange((_, session) => {
+    user = session?.user;
+    $("auth").hidden = !!user;
+    $("sell").hidden = !user;
+    setTimeout(load);
+  });
+}
+</script>
+</body>
+</html>
